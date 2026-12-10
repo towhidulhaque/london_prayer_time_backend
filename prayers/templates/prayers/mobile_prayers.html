@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>London Prayer Time — Mobile Preview</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --primary: #0f5132;
+      --primary-light: #e8f5ee;
+      --text: #1e293b;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      /* Upcoming Iqama = light green; Passed Iqama = light red */
+      --upcoming-bg: #dcfce7;
+      --upcoming-text: #14532d;
+      --upcoming-border: #86efac;
+      --passed-bg: #fee2e2;
+      --passed-text: #7f1d1d;
+      --passed-border: #fca5a5;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 12px;
+      max-width: 480px;
+      margin: 0 auto;
+    }
+    header {
+      background: var(--primary);
+      color: #fff;
+      padding: 16px;
+      border-radius: 14px;
+      margin-bottom: 12px;
+    }
+    header h1 { font-size: 1.15rem; margin-bottom: 4px; }
+    header p { font-size: 0.85rem; opacity: 0.92; }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+      font-size: 0.75rem;
+    }
+    .legend span {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .legend-upcoming {
+      background: var(--upcoming-bg);
+      color: var(--upcoming-text);
+    }
+    .legend-passed {
+      background: var(--passed-bg);
+      color: var(--passed-text);
+    }
+    .date-bar {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .date-bar input[type="date"] {
+      flex: 1;
+      padding: 8px 10px;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.95rem;
+    }
+    .date-bar button {
+      background: #ffffff;
+      color: var(--primary);
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      margin-bottom: 12px;
+      overflow: hidden;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    }
+    .card-header {
+      background: var(--primary-light);
+      color: var(--primary);
+      padding: 12px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+    }
+    .adhan-badge {
+      background: var(--primary);
+      color: #fff;
+      font-size: 0.8rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 14px;
+      border-top: 1px solid var(--border);
+      gap: 10px;
+    }
+    .row.status-upcoming {
+      background-color: var(--upcoming-bg);
+      color: var(--upcoming-text);
+      border-top-color: var(--upcoming-border);
+    }
+    .row.status-passed {
+      background-color: var(--passed-bg);
+      color: var(--passed-text);
+      border-top-color: var(--passed-border);
+    }
+    .mosque-name {
+      font-size: 0.92rem;
+      line-height: 1.3;
+      font-weight: 500;
+    }
+    .iqama-time {
+      font-weight: 700;
+      font-size: 0.92rem;
+      white-space: nowrap;
+    }
+    .remark-item {
+      padding: 10px 14px;
+      border-top: 1px solid var(--border);
+    }
+    .remark-mosque {
+      font-weight: 700;
+      font-size: 0.9rem;
+      margin-bottom: 2px;
+    }
+    .remark-text {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .empty {
+      background: var(--card);
+      padding: 24px 16px;
+      text-align: center;
+      border-radius: 14px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>London Prayer Time</h1>
+    <p>Common Adhan: <strong>{{ data.adhan_source }}</strong></p>
+    <div class="legend">
+      <span class="legend-upcoming">Light Green: Time left for Iqama</span>
+      <span class="legend-passed">Light Red: Iqama time passed</span>
+    </div>
+    <form class="date-bar" method="get" action="">
+      <input type="date" name="date" value="{{ data.date }}" />
+      <button type="submit">Load</button>
+    </form>
+  </header>
+
+  {% if data.prayers %}
+    {% for prayer in data.prayers %}
+      <section class="card">
+        <div class="card-header">
+          <span>{{ prayer.prayer_name }}</span>
+          <span class="adhan-badge">Adhan: {{ prayer.common_adhan_time }}</span>
+        </div>
+        {% for m in prayer.mosques %}
+          <div class="row status-{{ m.status }}">
+            <span class="mosque-name">{{ m.mosque_name }}</span>
+            <span class="iqama-time">{{ m.iqama_time }}</span>
+          </div>
+        {% endfor %}
+      </section>
+    {% endfor %}
+
+    {% if data.remarks %}
+      <section class="card">
+        <div class="card-header">
+          <span>Remarks (Friday / Jummah)</span>
+        </div>
+        {% for r in data.remarks %}
+          <div class="remark-item">
+            <div class="remark-mosque">{{ r.mosque_name }}</div>
+            <div class="remark-text">{{ r.friday_times }}</div>
+          </div>
+        {% endfor %}
+      </section>
+    {% endif %}
+  {% else %}
+    <div class="empty">
+      No prayer data found for <strong>{{ data.date }}</strong>.<br />
+      Run ingestion for this date first.
+    </div>
+  {% endif %}
+</body>
+</html>

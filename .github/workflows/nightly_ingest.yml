@@ -1,0 +1,22 @@
+name: Nightly 12:00 AM Prayer Ingestion
+
+on:
+  schedule:
+    # Runs at 05:00 UTC daily (12:00 AM EST / 1:00 AM EDT in America/Toronto)
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+
+jobs:
+  trigger-ingest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call POST /api/ingest/ on deployed backend
+        env:
+          BACKEND_URL: ${{ secrets.BACKEND_URL }}
+          INGEST_API_KEY: ${{ secrets.INGEST_API_KEY }}
+        run: |
+          if [ -z "$BACKEND_URL" ]; then
+            echo "BACKEND_URL secret not configured; skipping remote trigger."
+            exit 0
+          fi
+          curl -f -X POST "$BACKEND_URL/api/ingest/"             -H "X-Ingest-Key: $INGEST_API_KEY"             -H "Accept: application/json"

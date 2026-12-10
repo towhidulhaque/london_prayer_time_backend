@@ -1,0 +1,18 @@
+services:
+  web:
+    build: .
+    container_name: london_prayer_time_web
+    ports:
+      - "8000:8000"
+    environment:
+      - DJANGO_DEBUG=True
+      - TIME_ZONE=America/Toronto
+      - LONDON_MUSLIM_MOSQUE_ID=4
+      - API_CACHE_TTL_SECONDS=3600
+      - SQLITE_PATH=/app/data/db.sqlite3
+    volumes:
+      # Named volume prevents SQLite file-locking/readonly issues on WSL2/Windows mounts
+      - london_prayer_data:/app/data
+
+volumes:
+  london_prayer_data:
