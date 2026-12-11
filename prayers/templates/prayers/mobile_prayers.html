@@ -13,7 +13,6 @@
       --text: #1e293b;
       --muted: #64748b;
       --border: #e2e8f0;
-      /* Upcoming Iqama = light green; Passed Iqama = light red */
       --upcoming-bg: #dcfce7;
       --upcoming-text: #14532d;
       --upcoming-border: #86efac;
@@ -112,6 +111,7 @@
       padding: 10px 14px;
       border-top: 1px solid var(--border);
       gap: 10px;
+      transition: background-color 0.25s ease;
     }
     .row.status-upcoming {
       background-color: var(--upcoming-bg);
@@ -156,53 +156,110 @@
   </style>
 </head>
 <body>
-  <header>
-    <h1>London Prayer Time</h1>
-    <p>Common Adhan: <strong>{{ data.adhan_source }}</strong></p>
-    <div class="legend">
-      <span class="legend-upcoming">Light Green: Time left for Iqama</span>
-      <span class="legend-passed">Light Red: Iqama time passed</span>
-    </div>
-    <form class="date-bar" method="get" action="">
-      <input type="date" name="date" value="{{ data.date }}" />
-      <button type="submit">Load</button>
-    </form>
-  </header>
+<header>
+  <h1>London Prayer Time</h1>
+  <p>Common Adhan: <strong>{{ data.adhan_source }}</strong></p>
+  <div class="legend">
+    <span class="legend-upcoming">Light Green: Time left for Iqama</span>
+    <span class="legend-passed">Light Red: Iqama time passed</span>
+  </div>
+  <form class="date-bar" method="get" action="">
+    <input type="date" name="date" value="{{ data.date }}" />
+    <button type="submit">Load</button>
+  </form>
+</header>
 
-  {% if data.prayers %}
-    {% for prayer in data.prayers %}
-      <section class="card">
-        <div class="card-header">
-          <span>{{ prayer.prayer_name }}</span>
-          <span class="adhan-badge">Adhan: {{ prayer.common_adhan_time }}</span>
-        </div>
-        {% for m in prayer.mosques %}
-          <div class="row status-{{ m.status }}">
-            <span class="mosque-name">{{ m.mosque_name }}</span>
-            <span class="iqama-time">{{ m.iqama_time }}</span>
-          </div>
-        {% endfor %}
-      </section>
-    {% endfor %}
+{% if data.prayers %}
+{% for prayer in data.prayers %}
+<section class="card">
+  <div class="card-header">
+    <span>{{ prayer.prayer_name }}</span>
+    <span class="adhan-badge">Adhan: {{ prayer.common_adhan_time }}</span>
+  </div>
+  {% for m in prayer.mosques %}
+  <div class="row status-upcoming" data-date="{{ data.date }}" data-iqama="{{ m.iqama_time }}">
+    <span class="mosque-name">{{ m.mosque_name }}</span>
+    <span class="iqama-time">{{ m.iqama_time }}</span>
+  </div>
+  {% endfor %}
+</section>
+{% endfor %}
 
-    {% if data.remarks %}
-      <section class="card">
-        <div class="card-header">
-          <span>Remarks (Friday / Jummah)</span>
-        </div>
-        {% for r in data.remarks %}
-          <div class="remark-item">
-            <div class="remark-mosque">{{ r.mosque_name }}</div>
-            <div class="remark-text">{{ r.friday_times }}</div>
-          </div>
-        {% endfor %}
-      </section>
-    {% endif %}
-  {% else %}
-    <div class="empty">
-      No prayer data found for <strong>{{ data.date }}</strong>.<br />
-      Run ingestion for this date first.
-    </div>
-  {% endif %}
+{% if data.remarks %}
+<section class="card">
+  <div class="card-header">
+    <span>Remarks (Friday / Jummah)</span>
+  </div>
+  {% for r in data.remarks %}
+  <div class="remark-item">
+    <div class="remark-mosque">{{ r.mosque_name }}</div>
+    <div class="remark-text">{{ r.friday_times }}</div>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+{% else %}
+<div class="empty">
+  No prayer data found for <strong>{{ data.date }}</strong>.<br />
+  Run ingestion for this date first.
+</div>
+{% endif %}
+
+<script>
+  function parseIqamaDate(dateStr, timeStr) {
+    if (!dateStr || !timeStr) return null;
+    const match = timeStr.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+    if (!match) return null;
+
+    let hours = parseInt(match[1], 10);
+    const minutes = parseInt(match[2], 10);
+    const period = match[3].toUpperCase();
+
+    if (period === "PM" && hours !== 12) hours += 12;
+    if (period === "AM" && hours === 12) hours = 0;
+
+    const [year, month, day] = dateStr.split("-").map(Number);
+    if (!year || !month || !day) return null;
+
+    return new Date(year, month - 1, day, hours, minutes, 0, 0);
+  }
+
+  function formatLocalYYYYMMDD(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function refreshIqamaStatuses() {
+    const now = new Date();
+    const todayStr = formatLocalYYYYMMDD(now);
+
+    document.querySelectorAll(".row[data-iqama]").forEach((row) => {
+      const dateStr = row.getAttribute("data-date");
+      const iqamaStr = row.getAttribute("data-iqama");
+      const iqamaDate = parseIqamaDate(dateStr, iqamaStr);
+
+      row.classList.remove("status-upcoming", "status-passed");
+
+      if (!iqamaDate) {
+        row.classList.add("status-upcoming");
+        return;
+      }
+
+      if (dateStr < todayStr) {
+        row.classList.add("status-passed");
+      } else if (dateStr > todayStr) {
+        row.classList.add("status-upcoming");
+      } else {
+        row.classList.add(now >= iqamaDate ? "status-passed" : "status-upcoming");
+      }
+    });
+  }
+
+  refreshIqamaStatuses();
+  // Re-evaluate every 30 seconds so open tabs turn light red automatically as Iqama passes
+  setInterval(refreshIqamaStatuses, 30000);
+</script>
 </body>
 </html>

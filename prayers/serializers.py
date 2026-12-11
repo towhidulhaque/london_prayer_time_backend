@@ -7,9 +7,6 @@ class MosqueIqamaSerializer(serializers.Serializer):
     location_id = serializers.IntegerField()
     mosque_name = serializers.CharField()
     iqama_time = serializers.CharField()
-    status = serializers.CharField(
-        help_text="'upcoming' (light green: time remaining) or 'passed' (light red: Iqama passed)"
-    )
 
 
 class PrayerBlockSerializer(serializers.Serializer):
