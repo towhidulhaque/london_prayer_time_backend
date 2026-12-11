@@ -1,22 +1,19 @@
 """Automated unit and integration tests for london_prayer_time_backend."""
 
-from datetime import datetime
 from unittest.mock import MagicMock, patch
 from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
-import pytz
 from prayers.management.commands.ingest_prayers import extract_friday_remarks, run_prayer_ingestion
 from prayers.models import DailyMosquePrayer
 from prayers.views import get_day_prayer_payload
 
 
 class PrayerBackendTests(TestCase):
-    """Verify N/A filtering, status colors, Friday remarks, API endpoints, and ingestion."""
+    """Verify N/A filtering, mobile status classes, Friday remarks, API endpoints, and ingestion."""
 
     def setUp(self):
         cache.clear()
-        self.tz = pytz.timezone("America/Toronto")
         self.date_str = "2026-05-12"
 
         DailyMosquePrayer.objects.create(
@@ -56,8 +53,7 @@ class PrayerBackendTests(TestCase):
 
     def test_na_iqama_rows_are_excluded(self):
         """Ensure mosques with 'N/A' or null Iqama times do not appear in prayer blocks."""
-        now_morning = self.tz.localize(datetime(2026, 5, 12, 8, 0, 0))
-        payload = get_day_prayer_payload(self.date_str, now_tz=now_morning)
+        payload = get_day_prayer_payload(self.date_str)
 
         dhuhr_block = next(p for p in payload["prayers"] if p["prayer_name"] == "Dhuhr")
         dhuhr_names = [m["mosque_name"] for m in dhuhr_block["mosques"]]
@@ -68,21 +64,22 @@ class PrayerBackendTests(TestCase):
         asr_names = [m["mosque_name"] for m in asr_block["mosques"]]
         self.assertNotIn("MYAL", asr_names)
 
-    def test_upcoming_and_passed_status_classification(self):
-        """Verify Iqama rows are marked 'passed' after Iqama time and 'upcoming' before."""
-        now_afternoon = self.tz.localize(datetime(2026, 5, 12, 14, 0, 0))
-        payload = get_day_prayer_payload(self.date_str, now_tz=now_afternoon)
+    def test_payload_schema_and_common_adhan(self):
+        """Verify common Adhan comes from London Muslim Mosque and rows omit server status."""
+        payload = get_day_prayer_payload(self.date_str)
+        self.assertEqual(payload["adhan_source"], "London Muslim Mosque")
+        self.assertEqual(len(payload["prayers"]), 5)
 
         fajr_block = next(p for p in payload["prayers"] if p["prayer_name"] == "Fajr")
-        lmm_fajr = next(m for m in fajr_block["mosques"] if m["location_id"] == 4)
-        self.assertEqual(lmm_fajr["status"], "passed")
-
-        asr_block = next(p for p in payload["prayers"] if p["prayer_name"] == "Asr")
-        lmm_asr = next(m for m in asr_block["mosques"] if m["location_id"] == 4)
-        self.assertEqual(lmm_asr["status"], "upcoming")
+        self.assertEqual(fajr_block["common_adhan_time"], "4:29 AM")
+        first_mosque = fajr_block["mosques"][0]
+        self.assertIn("location_id", first_mosque)
+        self.assertIn("mosque_name", first_mosque)
+        self.assertIn("iqama_time", first_mosque)
+        self.assertNotIn("status", first_mosque)
 
     def test_rest_api_and_mobile_html_views(self):
-        """Check JSON API structure and mobile HTML CSS status classes."""
+        """Check JSON API structure and mobile HTML JS status classes/attributes."""
         api_resp = self.client.get(reverse("prayers-by-date"), {"date": self.date_str})
         self.assertEqual(api_resp.status_code, 200)
         data = api_resp.json()
@@ -94,6 +91,7 @@ class PrayerBackendTests(TestCase):
         mobile_resp = self.client.get(reverse("mobile-prayers"), {"date": self.date_str})
         self.assertEqual(mobile_resp.status_code, 200)
         html = mobile_resp.content.decode("utf-8")
+        self.assertIn("data-iqama=", html)
         self.assertIn("status-upcoming", html)
         self.assertIn("status-passed", html)
 
