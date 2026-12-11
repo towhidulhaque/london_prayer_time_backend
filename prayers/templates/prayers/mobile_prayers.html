@@ -30,13 +30,32 @@
       margin: 0 auto;
     }
     header {
+      position: relative;
       background: var(--primary);
       color: #fff;
       padding: 16px;
       border-radius: 14px;
       margin-bottom: 12px;
     }
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
     header h1 { font-size: 1.15rem; margin-bottom: 4px; }
+    .beta-pill {
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      background: rgba(255, 255, 255, 0.18);
+      color: #fef3c7;
+      border: 1px solid rgba(254, 243, 199, 0.45);
+      padding: 2px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
     header p { font-size: 0.85rem; opacity: 0.92; }
     .legend {
       display: flex;
@@ -105,13 +124,21 @@
       font-weight: 600;
     }
     .row {
+      position: relative;
       display: flex;
       justify-content: space-between;
       align-items: center;
       padding: 10px 14px;
       border-top: 1px solid var(--border);
       gap: 10px;
-      transition: background-color 0.25s ease;
+      overflow: hidden;
+      background-color: var(--upcoming-bg);
+      color: var(--upcoming-text);
+      transition: background 0.25s linear, color 0.2s ease;
+    }
+    .row > * {
+      position: relative;
+      z-index: 1;
     }
     .row.status-upcoming {
       background-color: var(--upcoming-bg);
@@ -146,25 +173,33 @@
       font-size: 0.85rem;
       color: var(--muted);
     }
-    .empty {
-      background: var(--card);
-      padding: 24px 16px;
+    .bottom-notice {
       text-align: center;
-      border-radius: 14px;
       color: var(--muted);
+      font-size: 0.82rem;
+      padding: 14px 10px 4px;
+    }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.78rem;
+      padding: 8px 4px 18px;
     }
   </style>
 </head>
 <body>
 <header>
-  <h1>London Prayer Time</h1>
+  <div class="header-top">
+    <h1>London Prayer Time</h1>
+    <span class="beta-pill" title="Beta Version">Beta</span>
+  </div>
   <p>Common Adhan: <strong>{{ data.adhan_source }}</strong></p>
   <div class="legend">
-    <span class="legend-upcoming">Light Green: Time left for Iqama</span>
-    <span class="legend-passed">Light Red: Iqama time passed</span>
+    <span class="legend-upcoming">Green: Active / Remaining to Iqama</span>
+    <span class="legend-passed">Red: Iqama time passed</span>
   </div>
   <form class="date-bar" method="get" action="">
-    <input type="date" name="date" value="{{ data.date }}" />
+    <input id="prayerDatePicker" type="date" name="date" value="{{ data.date }}" />
     <button type="submit">Load</button>
   </form>
 </header>
@@ -177,7 +212,12 @@
     <span class="adhan-badge">Adhan: {{ prayer.common_adhan_time }}</span>
   </div>
   {% for m in prayer.mosques %}
-  <div class="row status-upcoming" data-date="{{ data.date }}" data-iqama="{{ m.iqama_time }}">
+  <div
+          class="row status-upcoming"
+          data-date="{{ data.date }}"
+          data-adhan="{{ prayer.common_adhan_time }}"
+          data-iqama="{{ m.iqama_time }}"
+  >
     <span class="mosque-name">{{ m.mosque_name }}</span>
     <span class="iqama-time">{{ m.iqama_time }}</span>
   </div>
@@ -199,14 +239,17 @@
 </section>
 {% endif %}
 {% else %}
-<div class="empty">
-  No prayer data found for <strong>{{ data.date }}</strong>.<br />
-  Run ingestion for this date first.
+<div class="bottom-notice">
+  Data not found, please contact the developer. ({{ data.date }})
 </div>
 {% endif %}
 
+<footer>
+  Copyright &copy; Towhidul Haque Roni. All rights reserved.
+</footer>
+
 <script>
-  function parseIqamaDate(dateStr, timeStr) {
+  function parseTimeOnDate(dateStr, timeStr) {
     if (!dateStr || !timeStr) return null;
     const match = timeStr.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
     if (!match) return null;
@@ -231,35 +274,85 @@
     return `${y}-${m}-${day}`;
   }
 
-  function refreshIqamaStatuses() {
+  function configureDateBounds() {
+    const picker = document.getElementById("prayerDatePicker");
+    if (!picker) return;
+
+    const now = new Date();
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+
+    const minStr = formatLocalYYYYMMDD(yesterday);
+    const maxStr = formatLocalYYYYMMDD(tomorrow);
+
+    picker.min = minStr;
+    picker.max = maxStr;
+
+    picker.addEventListener("change", () => {
+      if (picker.value && picker.value < minStr) picker.value = minStr;
+      if (picker.value && picker.value > maxStr) picker.value = maxStr;
+    });
+  }
+
+  function setSolidState(row, isPassed) {
+    row.style.background = "";
+    row.classList.remove("status-upcoming", "status-passed");
+    row.classList.add(isPassed ? "status-passed" : "status-upcoming");
+  }
+
+  function applyShrinkingGreen(row, remainingRatio) {
+    const clamped = Math.max(0, Math.min(1, remainingRatio));
+    const redEndPercent = ((1 - clamped) * 100).toFixed(2);
+
+    row.classList.remove("status-upcoming", "status-passed");
+    row.style.color = clamped > 0.15 ? "var(--upcoming-text)" : "var(--passed-text)";
+    row.style.borderTopColor = clamped > 0.15 ? "var(--upcoming-border)" : "var(--passed-border)";
+    row.style.background = `linear-gradient(to right, var(--passed-bg) 0%, var(--passed-bg) ${redEndPercent}%, var(--upcoming-bg) ${redEndPercent}%, var(--upcoming-bg) 100%)`;
+  }
+
+  function refreshPrayerBars() {
     const now = new Date();
     const todayStr = formatLocalYYYYMMDD(now);
 
     document.querySelectorAll(".row[data-iqama]").forEach((row) => {
       const dateStr = row.getAttribute("data-date");
+      const adhanStr = row.getAttribute("data-adhan");
       const iqamaStr = row.getAttribute("data-iqama");
-      const iqamaDate = parseIqamaDate(dateStr, iqamaStr);
 
-      row.classList.remove("status-upcoming", "status-passed");
-
-      if (!iqamaDate) {
-        row.classList.add("status-upcoming");
+      if (dateStr < todayStr) {
+        setSolidState(row, true);
+        return;
+      }
+      if (dateStr > todayStr) {
+        setSolidState(row, false);
         return;
       }
 
-      if (dateStr < todayStr) {
-        row.classList.add("status-passed");
-      } else if (dateStr > todayStr) {
-        row.classList.add("status-upcoming");
+      const iqamaDate = parseTimeOnDate(dateStr, iqamaStr);
+      if (!iqamaDate) {
+        setSolidState(row, false);
+        return;
+      }
+
+      if (now >= iqamaDate) {
+        setSolidState(row, true);
+        return;
+      }
+
+      const adhanDate = parseTimeOnDate(dateStr, adhanStr);
+      if (adhanDate && now >= adhanDate && iqamaDate > adhanDate) {
+        const totalMs = iqamaDate.getTime() - adhanDate.getTime();
+        const remainingMs = iqamaDate.getTime() - now.getTime();
+        applyShrinkingGreen(row, remainingMs / totalMs);
       } else {
-        row.classList.add(now >= iqamaDate ? "status-passed" : "status-upcoming");
+        setSolidState(row, false);
       }
     });
   }
 
-  refreshIqamaStatuses();
-  // Re-evaluate every 30 seconds so open tabs turn light red automatically as Iqama passes
-  setInterval(refreshIqamaStatuses, 30000);
+  configureDateBounds();
+  refreshPrayerBars();
+  setInterval(refreshPrayerBars, 15000);
 </script>
 </body>
 </html>
