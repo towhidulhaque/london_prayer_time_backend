@@ -113,7 +113,52 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
       font-weight: 700;
+      cursor: pointer;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .card-header-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .collapse-chevron {
+      display: inline-block;
+      font-size: 0.78rem;
+      transition: transform 0.2s ease;
+      line-height: 1;
+    }
+    .card.is-collapsed .collapse-chevron {
+      transform: rotate(-90deg);
+    }
+    .card-body {
+      display: block;
+    }
+    .card.is-collapsed .card-body {
+      display: none;
+    }
+    .card-header-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .adhan-countdown {
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--primary);
+      background: #ffffff;
+      border: 1px solid #b7e4c7;
+      padding: 3px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .adhan-countdown:empty {
+      display: none;
     }
     .adhan-badge {
       background: var(--primary);
@@ -122,6 +167,7 @@
       padding: 4px 10px;
       border-radius: 999px;
       font-weight: 600;
+      white-space: nowrap;
     }
     .row {
       position: relative;
@@ -130,7 +176,7 @@
       align-items: center;
       padding: 10px 14px;
       border-top: 1px solid var(--border);
-      gap: 10px;
+      gap: 8px;
       overflow: hidden;
       background-color: var(--upcoming-bg);
       color: var(--upcoming-text);
@@ -151,6 +197,8 @@
       border-top-color: var(--passed-border);
     }
     .mosque-name {
+      flex: 1;
+      min-width: 0;
       font-size: 0.92rem;
       line-height: 1.3;
       font-weight: 500;
@@ -159,6 +207,20 @@
       font-weight: 700;
       font-size: 0.92rem;
       white-space: nowrap;
+    }
+    .iqama-countdown {
+      font-size: 0.75rem;
+      font-weight: 700;
+      white-space: nowrap;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.72);
+      color: var(--upcoming-text);
+      border: 1px solid rgba(20, 83, 45, 0.2);
+      font-variant-numeric: tabular-nums;
+    }
+    .iqama-countdown:empty {
+      display: none;
     }
     .remark-item {
       padding: 10px 14px;
@@ -206,36 +268,50 @@
 
 {% if data.prayers %}
 {% for prayer in data.prayers %}
-<section class="card">
-  <div class="card-header">
-    <span>{{ prayer.prayer_name }}</span>
-    <span class="adhan-badge">Adhan: {{ prayer.common_adhan_time }}</span>
+<section class="card" data-date="{{ data.date }}" data-adhan="{{ prayer.common_adhan_time }}">
+  <div class="card-header" role="button" tabindex="0" aria-expanded="true">
+    <span class="card-header-left">
+      <span class="collapse-chevron" aria-hidden="true">&#9662;</span>
+      <span>{{ prayer.prayer_name }}</span>
+    </span>
+    <div class="card-header-right">
+      <span class="adhan-countdown"></span>
+      <span class="adhan-badge">Adhan: {{ prayer.common_adhan_time }}</span>
+    </div>
   </div>
-  {% for m in prayer.mosques %}
-  <div
-          class="row status-upcoming"
-          data-date="{{ data.date }}"
-          data-adhan="{{ prayer.common_adhan_time }}"
-          data-iqama="{{ m.iqama_time }}"
-  >
-    <span class="mosque-name">{{ m.mosque_name }}</span>
-    <span class="iqama-time">{{ m.iqama_time }}</span>
+  <div class="card-body">
+    {% for m in prayer.mosques %}
+    <div
+            class="row status-upcoming"
+            data-date="{{ data.date }}"
+            data-adhan="{{ prayer.common_adhan_time }}"
+            data-iqama="{{ m.iqama_time }}"
+    >
+      <span class="mosque-name">{{ m.mosque_name }}</span>
+      <span class="iqama-countdown"></span>
+      <span class="iqama-time">{{ m.iqama_time }}</span>
+    </div>
+    {% endfor %}
   </div>
-  {% endfor %}
 </section>
 {% endfor %}
 
 {% if data.remarks %}
 <section class="card">
-  <div class="card-header">
-    <span>Remarks (Friday / Jummah)</span>
+  <div class="card-header" role="button" tabindex="0" aria-expanded="true">
+    <span class="card-header-left">
+      <span class="collapse-chevron" aria-hidden="true">&#9662;</span>
+      <span>Remarks (Friday / Jummah)</span>
+    </span>
   </div>
-  {% for r in data.remarks %}
-  <div class="remark-item">
-    <div class="remark-mosque">{{ r.mosque_name }}</div>
-    <div class="remark-text">{{ r.friday_times }}</div>
+  <div class="card-body">
+    {% for r in data.remarks %}
+    <div class="remark-item">
+      <div class="remark-mosque">{{ r.mosque_name }}</div>
+      <div class="remark-text">{{ r.friday_times }}</div>
+    </div>
+    {% endfor %}
   </div>
-  {% endfor %}
 </section>
 {% endif %}
 {% else %}
@@ -274,6 +350,94 @@
     return `${y}-${m}-${day}`;
   }
 
+  function formatCountdownText(diffMs) {
+    const totalSeconds = Math.max(0, Math.floor(diffMs / 1000));
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+
+    if (hours > 0) {
+      return `${hours}h ${minutes}m ${seconds}s left`;
+    }
+    if (minutes > 0) {
+      return `${minutes}m ${seconds}s left`;
+    }
+    return `${seconds}s left`;
+  }
+
+  function setCardCollapsed(card, collapsed) {
+    card.classList.toggle("is-collapsed", collapsed);
+    const header = card.querySelector(".card-header");
+    if (header) {
+      header.setAttribute("aria-expanded", String(!collapsed));
+    }
+  }
+
+  function configureCollapsibleCards() {
+    document.querySelectorAll("section.card .card-header").forEach((header) => {
+      const toggle = () => {
+        const card = header.closest("section.card");
+        if (!card) return;
+        const nextCollapsed = !card.classList.contains("is-collapsed");
+        card.dataset.manualCollapse = "true";
+        setCardCollapsed(card, nextCollapsed);
+      };
+
+      header.addEventListener("click", toggle);
+      header.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          toggle();
+        }
+      });
+    });
+  }
+
+  function applyDefaultCollapseStates(now, todayStr) {
+    const prayerCards = Array.from(document.querySelectorAll("section.card[data-adhan]"));
+    if (!prayerCards.length) return;
+
+    const selectedDate = prayerCards[0].getAttribute("data-date");
+    if (selectedDate !== todayStr) {
+      prayerCards.forEach((card) => {
+        if (!card.dataset.manualCollapse) {
+          setCardCollapsed(card, false);
+        }
+      });
+      return;
+    }
+
+    // Determine which prayer card is currently active/next:
+    // A prayer card is considered completely passed only when all its Iqama times have passed
+    // (or Adhan passed and no remaining Iqama times).
+    let activeOrNextIndex = -1;
+
+    prayerCards.forEach((card, idx) => {
+      const rows = Array.from(card.querySelectorAll(".row[data-iqama]"));
+      const iqamaDates = rows
+              .map((r) => parseTimeOnDate(r.getAttribute("data-date"), r.getAttribute("data-iqama")))
+              .filter(Boolean);
+
+      const hasAnyRemainingIqama = iqamaDates.some((d) => now < d);
+      if (hasAnyRemainingIqama && activeOrNextIndex === -1) {
+        activeOrNextIndex = idx;
+      }
+    });
+
+    prayerCards.forEach((card, idx) => {
+      if (card.dataset.manualCollapse === "true") return;
+
+      // Prayers completely before the current/next prayer collapse by default;
+      // the current/next prayer and upcoming ones stay expanded so user can inspect or collapse on tap.
+      if (activeOrNextIndex === -1) {
+        // All prayers for today have passed: collapse all by default
+        setCardCollapsed(card, true);
+      } else {
+        setCardCollapsed(card, idx < activeOrNextIndex);
+      }
+    });
+  }
+
   function configureDateBounds() {
     const picker = document.getElementById("prayerDatePicker");
     if (!picker) return;
@@ -310,14 +474,41 @@
     row.style.background = `linear-gradient(to right, var(--passed-bg) 0%, var(--passed-bg) ${redEndPercent}%, var(--upcoming-bg) ${redEndPercent}%, var(--upcoming-bg) 100%)`;
   }
 
-  function refreshPrayerBars() {
+  function refreshPrayerBars(isInitialLoad = false) {
     const now = new Date();
     const todayStr = formatLocalYYYYMMDD(now);
 
+    if (isInitialLoad) {
+      applyDefaultCollapseStates(now, todayStr);
+    }
+
+    // 1. Today's upcoming Adhan countdowns in each prayer card header
+    document.querySelectorAll("section.card[data-adhan]").forEach((card) => {
+      const countdownEl = card.querySelector(".adhan-countdown");
+      if (!countdownEl) return;
+      countdownEl.textContent = "";
+
+      const dateStr = card.getAttribute("data-date");
+      const adhanStr = card.getAttribute("data-adhan");
+      if (dateStr !== todayStr) return;
+
+      const adhanDate = parseTimeOnDate(dateStr, adhanStr);
+      if (adhanDate && now < adhanDate) {
+        countdownEl.textContent = formatCountdownText(adhanDate.getTime() - now.getTime());
+      }
+    });
+
+    // 2. Today's Iqama countdowns & shrinking green bars once Adhan time has arrived
     document.querySelectorAll(".row[data-iqama]").forEach((row) => {
       const dateStr = row.getAttribute("data-date");
       const adhanStr = row.getAttribute("data-adhan");
       const iqamaStr = row.getAttribute("data-iqama");
+      const countdownEl = row.querySelector(".iqama-countdown");
+      const isToday = dateStr === todayStr;
+
+      if (countdownEl) {
+        countdownEl.textContent = "";
+      }
 
       if (dateStr < todayStr) {
         setSolidState(row, true);
@@ -340,6 +531,12 @@
       }
 
       const adhanDate = parseTimeOnDate(dateStr, adhanStr);
+      const adhanReached = adhanDate ? now >= adhanDate : true;
+
+      if (isToday && adhanReached && countdownEl && iqamaDate > now) {
+        countdownEl.textContent = formatCountdownText(iqamaDate.getTime() - now.getTime());
+      }
+
       if (adhanDate && now >= adhanDate && iqamaDate > adhanDate) {
         const totalMs = iqamaDate.getTime() - adhanDate.getTime();
         const remainingMs = iqamaDate.getTime() - now.getTime();
@@ -351,8 +548,9 @@
   }
 
   configureDateBounds();
-  refreshPrayerBars();
-  setInterval(refreshPrayerBars, 15000);
+  configureCollapsibleCards();
+  refreshPrayerBars(true);
+  setInterval(() => refreshPrayerBars(false), 1000);
 </script>
 </body>
 </html>
