@@ -31,12 +31,31 @@ PRAYER_FIELDS = [
     ("Isha", "isha_adhan", "isha_iqama"),
 ]
 
+PRAYER_CACHE_TTL_SECONDS = 86400  # 24 hours for populated daily schedules
+EMPTY_CACHE_TTL_SECONDS = 60     # Short TTL for missing dates; cleared on ingestion
+
+
+def _prayer_cache_key(date_str: str) -> str:
+    return f"prayers_day_{date_str}"
+
+
+def _toronto_today_str() -> str:
+    tz = pytz.timezone(settings.TIME_ZONE)
+    return datetime.now(tz).strftime("%Y-%m-%d")
+
+
+def invalidate_day_prayer_cache(date_str: str) -> None:
+    """Clear cached payload for a specific date after data is ingested or updated."""
+    if date_str:
+        cache.delete(_prayer_cache_key(date_str))
+
 
 def get_day_prayer_payload(date_str: str) -> dict:
     """
     Build and cache the day-wise prayer payload excluding 'N/A' Iqama rows.
+    Caches populated schedules for 24 hours and empty payloads briefly until invalidated.
     """
-    cache_key = f"prayers_day_{date_str}"
+    cache_key = _prayer_cache_key(date_str)
     cached_payload = cache.get(cache_key)
     if cached_payload is not None:
         return cached_payload
@@ -49,7 +68,7 @@ def get_day_prayer_payload(date_str: str) -> dict:
             "prayers": [],
             "remarks": [],
         }
-        cache.set(cache_key, payload)
+        cache.set(cache_key, payload, timeout=EMPTY_CACHE_TTL_SECONDS)
         return payload
 
     adhan_row = next(
@@ -97,7 +116,10 @@ def get_day_prayer_payload(date_str: str) -> dict:
         "prayers": prayers_list,
         "remarks": remarks_list,
     }
-    cache.set(cache_key, payload)
+
+    has_any_mosque_rows = any(p["mosques"] for p in prayers_list)
+    ttl = PRAYER_CACHE_TTL_SECONDS if has_any_mosque_rows else EMPTY_CACHE_TTL_SECONDS
+    cache.set(cache_key, payload, timeout=ttl)
     return payload
 
 
@@ -122,14 +144,12 @@ def health_check(request):
 )
 @api_view(["GET"])
 def prayers_by_date(request):
-    tz = pytz.timezone(settings.TIME_ZONE)
-    date_str = request.query_params.get("date") or datetime.now(tz).strftime("%Y-%m-%d")
+    date_str = request.query_params.get("date") or _toronto_today_str()
     return Response(get_day_prayer_payload(date_str))
 
 
 def mobile_prayers_page(request):
-    tz = pytz.timezone(settings.TIME_ZONE)
-    date_str = request.GET.get("date") or datetime.now(tz).strftime("%Y-%m-%d")
+    date_str = request.GET.get("date") or _toronto_today_str()
     payload = get_day_prayer_payload(date_str)
     return render(request, "prayers/mobile_prayers.html", {"data": payload})
 
