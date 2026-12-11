@@ -1,22 +1,48 @@
-name: Nightly 12:00 AM Prayer Ingestion
+name: Daily Prayer Ingestion with Morning Backup
 
 on:
   schedule:
-    # Runs at 05:00 UTC daily (12:00 AM EST / 1:00 AM EDT in America/Toronto)
+    # 00:00 EST (America/Toronto, UTC-5) -> 05:00 UTC
     - cron: "0 5 * * *"
+    # 06:00 EST (America/Toronto, UTC-5) -> 11:00 UTC (backup check & ingest if missing)
+    - cron: "0 11 * * *"
   workflow_dispatch:
+    inputs:
+      date:
+        description: "Optional date (YYYY-MM-DD) in America/Toronto"
+        required: false
+        default: ""
 
 jobs:
-  trigger-ingest:
+  ingest:
     runs-on: ubuntu-latest
     steps:
-      - name: Call POST /api/ingest/ on deployed backend
+      - name: Determine target date and run check/ingest
         env:
-          BACKEND_URL: ${{ secrets.BACKEND_URL }}
+          BASE_URL: ${{ vars.BACKEND_URL }}
           INGEST_API_KEY: ${{ secrets.INGEST_API_KEY }}
+          INPUT_DATE: ${{ inputs.date }}
         run: |
-          if [ -z "$BACKEND_URL" ]; then
-            echo "BACKEND_URL secret not configured; skipping remote trigger."
+          set -euo pipefail
+          TARGET_DATE="${INPUT_DATE:-$(TZ=America/Toronto date +%Y-%m-%d)}"
+          echo "Target date (America/Toronto): $TARGET_DATE"
+
+          # Wake up service and check if prayers already exist for TARGET_DATE
+          EXISTING_COUNT=$(curl --silent --show-error --fail --max-time 300 \
+            "${BASE_URL}/api/prayers/?date=${TARGET_DATE}" | \
+            python3 -c "import sys, json; data=json.load(sys.stdin); print(sum(len(p.get('mosques', [])) for p in data.get('prayers', [])))")
+
+          echo "Existing mosque prayer rows in payload: $EXISTING_COUNT"
+
+          if [ "$EXISTING_COUNT" -gt 0 ]; then
+            echo "Data already present for $TARGET_DATE. Skipping redundant ingestion."
             exit 0
           fi
-          curl -f -X POST "$BACKEND_URL/api/ingest/"             -H "X-Ingest-Key: $INGEST_API_KEY"             -H "Accept: application/json"
+
+          echo "No data found for $TARGET_DATE. Triggering ingestion with 300s timeout..."
+          curl --silent --show-error --fail --max-time 300 \
+            -X POST \
+            -H "X-Ingest-Key: ${INGEST_API_KEY}" \
+            "${BASE_URL}/api/ingest/?date=${TARGET_DATE}"
+          echo ""
+          echo "Ingestion completed for $TARGET_DATE."

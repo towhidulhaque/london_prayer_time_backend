@@ -21,3 +21,5 @@ EXPOSE 8000
 
 # Apply database migrations automatically on startup and launch Gunicorn (1 worker fits 512MB free tiers)
 CMD ["sh", "-c", "python manage.py migrate --noinput && gunicorn prayer_project.wsgi:application --bind 0.0.0.0:8000 --workers 1 --threads 2"]
+
+CMD ["gunicorn", "config.wsgi:application", "-c", "gunicorn.conf.py"]
