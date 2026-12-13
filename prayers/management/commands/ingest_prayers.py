@@ -118,12 +118,14 @@ def run_prayer_ingestion(target_date: str, mosque_ids=None) -> dict:
             succeeded.append(loc_id)
         except Exception as exc:
             failed.append({"location_id": loc_id, "error": str(exc)})
-    if result.get("succeeded"):
-        cache.delete(f"prayers_day_{target_date}")
 
-    # Invalidate cached response for this date so fresh data is served immediately
-    cache.delete(f"prayers_base_{date_str}")
-    return {"date": date_str, "succeeded": succeeded, "failed": failed}
+    result = {"date": date_str, "succeeded": succeeded, "failed": failed}
+
+    if result["succeeded"]:
+        cache.delete(f"prayers_day_{date_str}")
+        cache.delete(f"prayers_base_{date_str}")
+
+    return result
 
 
 class Command(BaseCommand):
