@@ -1,15 +1,13 @@
-name: Daily Prayer Ingestion with Morning Backup
+name: Daily Prayer Ingestion (6-Hour Backup & 2-Day Preload)
 
 on:
   schedule:
-    # 00:00 EST (America/Toronto, UTC-5) -> 05:00 UTC
-    - cron: "0 5 * * *"
-    # 06:00 EST (America/Toronto, UTC-5) -> 11:00 UTC (backup check & ingest if missing)
-    - cron: "0 11 * * *"
+    # Every 6 hours in EST (UTC-5): 00:07, 06:07, 12:07, 18:07 EST -> 05:07, 11:07, 17:07, 23:07 UTC
+    - cron: "7 5,11,17,23 * * *"
   workflow_dispatch:
     inputs:
       date:
-        description: "Optional date (YYYY-MM-DD) in America/Toronto"
+        description: "Optional single date (YYYY-MM-DD) in America/Toronto (leave empty for Today + Tomorrow)"
         required: false
         default: ""
 
@@ -17,32 +15,55 @@ jobs:
   ingest:
     runs-on: ubuntu-latest
     steps:
-      - name: Determine target date and run check/ingest
+      - name: Check and ingest Today and Tomorrow prayer times
         env:
           BASE_URL: ${{ vars.BACKEND_URL }}
           INGEST_API_KEY: ${{ secrets.INGEST_API_KEY }}
           INPUT_DATE: ${{ inputs.date }}
         run: |
           set -euo pipefail
-          TARGET_DATE="${INPUT_DATE:-$(TZ=America/Toronto date +%Y-%m-%d)}"
-          echo "Target date (America/Toronto): $TARGET_DATE"
 
-          # Wake up service and check if prayers already exist for TARGET_DATE
-          EXISTING_COUNT=$(curl --silent --show-error --fail --max-time 300 \
-            "${BASE_URL}/api/prayers/?date=${TARGET_DATE}" | \
-            python3 -c "import sys, json; data=json.load(sys.stdin); print(sum(len(p.get('mosques', [])) for p in data.get('prayers', [])))")
-
-          echo "Existing mosque prayer rows in payload: $EXISTING_COUNT"
-
-          if [ "$EXISTING_COUNT" -gt 0 ]; then
-            echo "Data already present for $TARGET_DATE. Skipping redundant ingestion."
-            exit 0
+          BASE_URL="${BASE_URL%/}"
+          if [ -z "$BASE_URL" ]; then
+            echo "Error: BACKEND_URL variable is empty." >&2
+            exit 1
           fi
 
-          echo "No data found for $TARGET_DATE. Triggering ingestion with 300s timeout..."
-          curl --silent --show-error --fail --max-time 300 \
-            -X POST \
-            -H "X-Ingest-Key: ${INGEST_API_KEY}" \
-            "${BASE_URL}/api/ingest/?date=${TARGET_DATE}"
-          echo ""
-          echo "Ingestion completed for $TARGET_DATE."
+          # Build target dates list: custom single date if provided, else Today + Tomorrow (America/Toronto)
+          if [ -n "$INPUT_DATE" ]; then
+            TARGET_DATES=("$INPUT_DATE")
+          else
+            TODAY_TORONTO=$(TZ=America/Toronto date +%Y-%m-%d)
+            TOMORROW_TORONTO=$(TZ=America/Toronto date -d "+1 day" +%Y-%m-%d)
+            TARGET_DATES=("$TODAY_TORONTO" "$TOMORROW_TORONTO")
+          fi
+
+          ensure_date_ingested() {
+            local target_date="$1"
+            echo "----------------------------------------"
+            echo "Checking prayer data for: $target_date (America/Toronto)"
+
+            local existing_count
+            existing_count=$(curl --silent --show-error --fail --max-time 300 \
+              "${BASE_URL}/api/prayers/?date=${target_date}" | \
+              python3 -c "import sys, json; data=json.load(sys.stdin); print(sum(len(p.get('mosques', [])) for p in data.get('prayers', [])))")
+
+            echo "Existing mosque rows for $target_date: $existing_count"
+
+            if [ "$existing_count" -gt 0 ]; then
+              echo "Data already exists for $target_date. Skipping ingestion."
+              return 0
+            fi
+
+            echo "No data found for $target_date. Triggering ingestion..."
+            curl --silent --show-error --fail --max-time 300 \
+              -X POST \
+              -H "X-Ingest-Key: ${INGEST_API_KEY}" \
+              "${BASE_URL}/api/ingest/?date=${target_date}"
+            echo ""
+            echo "Ingestion completed for $target_date."
+          }
+
+          for d in "${TARGET_DATES[@]}"; do
+            ensure_date_ingested "$d"
+          done
